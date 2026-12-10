@@ -166,36 +166,27 @@ function LoadingScreen({ label = "Preparing WorkTrack…" }: { label?: string })
 }
 
 function LoginScreen({ onLogin }: { onLogin: (token: string) => Promise<void> }) {
-  const [step, setStep] = useState<"details" | "otp">("details");
   const [employeeId, setEmployeeId] = useState("");
-  const [mobile, setMobile] = useState("");
-  const [otp, setOtp] = useState("");
-  const [devOtp, setDevOtp] = useState("");
-  const [message, setMessage] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function requestOtp() {
-    setBusy(true); setError(""); setMessage("");
+  async function signIn() {
+    setBusy(true);
+    setError("");
     try {
-      const result = await api<AnyRecord>("/api/auth/request-otp", { method: "POST", body: JSON.stringify({ employeeId: employeeId.trim().toUpperCase(), mobile: mobile.trim() }) }, null);
-      setMessage(result.message ?? "OTP sent to your registered mobile.");
-      setDevOtp(result.developmentOtp ?? ""); setStep("otp");
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not request OTP."); }
-    finally { setBusy(false); }
-  }
-  async function verifyOtp() {
-    setBusy(true); setError("");
-    try {
-      const result = await api<AnyRecord>("/api/auth/verify-otp", {
+      const result = await api<AnyRecord>("/api/auth/login", {
         method: "POST",
         headers: { "x-worktrack-client": "mobile" },
-        body: JSON.stringify({ employeeId: employeeId.trim().toUpperCase(), mobile: mobile.trim(), otp: otp.trim() }),
+        body: JSON.stringify({ employeeId: employeeId.trim().toUpperCase(), password }),
       }, null);
       if (!result.accessToken) throw new Error("Mobile session token was not returned. Update the WorkTrack backend first.");
       await onLogin(result.accessToken);
-    } catch (err) { setError(err instanceof Error ? err.message : "OTP verification failed."); }
-    finally { setBusy(false); }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to sign in.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return <KeyboardAvoidingView style={styles.loginRoot} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -205,30 +196,21 @@ function LoginScreen({ onLogin }: { onLogin: (token: string) => Promise<void> })
         <Text style={styles.loginBrand}>WorkTrack</Text>
         <Text style={styles.loginTag}>EMPLOYEE EXPERIENCE PLATFORM</Text>
         <Text style={styles.loginHeadline}>Your workday,{"\n"}<Text style={styles.loginHeadlineAccent}>in one place.</Text></Text>
-        <Text style={styles.loginDescription}>Attendance, leave, HR updates and your team—securely connected.</Text>
+        <Text style={styles.loginDescription}>Attendance, leave, HR updates and your teamâ€”securely connected.</Text>
       </View>
       <View style={styles.loginCard}>
-        <Text style={styles.eyebrow}>{step === "details" ? "WELCOME BACK" : "MOBILE VERIFICATION"}</Text>
-        <Text style={styles.loginTitle}>{step === "details" ? "Sign in to WorkTrack" : "Enter your OTP"}</Text>
-        <Text style={styles.muted}>{step === "details" ? "Use the Employee ID and mobile number registered by HR." : `Enter the six-digit code sent to ${mobile}.`}</Text>
-        {step === "details" ? <>
-          <Field label="Employee ID" value={employeeId} onChangeText={(v) => setEmployeeId(v.toUpperCase())} placeholder="e.g. EMP001" autoCapitalize="characters" />
-          <Field label="Registered mobile number" value={mobile} onChangeText={setMobile} placeholder="10-digit mobile number" keyboardType="phone-pad" />
-          <PrimaryButton label={busy ? "Sending OTP…" : "Continue with OTP"} onPress={requestOtp} disabled={busy || !employeeId.trim() || !mobile.trim()} />
-        </> : <>
-          <Field label="6-digit OTP" value={otp} onChangeText={(v) => setOtp(v.replace(/\D/g, "").slice(0, 6))} placeholder="000000" keyboardType="number-pad" />
-          {devOtp ? <Text style={styles.devOtp}>Local development OTP: {devOtp}</Text> : null}
-          <PrimaryButton label={busy ? "Verifying…" : "Verify and sign in"} onPress={verifyOtp} disabled={busy || otp.length !== 6} />
-          <TextButton label="Change Employee ID or mobile" onPress={() => { setStep("details"); setOtp(""); setDevOtp(""); }} />
-        </>}
-        {message ? <Text style={styles.successText}>{message}</Text> : null}
+        <Text style={styles.eyebrow}>WELCOME BACK</Text>
+        <Text style={styles.loginTitle}>Sign in to WorkTrack</Text>
+        <Text style={styles.muted}>Use the Employee ID and password provided by your company Admin/HR.</Text>
+        <Field label="Employee ID" value={employeeId} onChangeText={(v) => setEmployeeId(v.toUpperCase())} placeholder="e.g. EMP001" autoCapitalize="characters" />
+        <Field label="Password" value={password} onChangeText={setPassword} placeholder="Enter your password" secureTextEntry autoCapitalize="none" />
+        <PrimaryButton label={busy ? "Signing inâ€¦" : "Sign in"} onPress={signIn} disabled={busy || !employeeId.trim() || !password} />
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        <Text style={styles.loginFootnote}>Your company Admin/HR must activate your employee account before first login.</Text>
+        <Text style={styles.loginFootnote}>Forgot your password? Contact your company Admin/HR to reset it.</Text>
       </View>
     </ScrollView>
   </KeyboardAvoidingView>;
 }
-
 function HomeScreen({ data, onNavigate }: { data: AnyRecord; onNavigate: (tab: TabKey) => void }) {
   const user = data.user ?? {};
   const attendance = data.todayAttendance;
@@ -460,8 +442,8 @@ function ProfileScreen({ data }: { data: AnyRecord }) {
 function PageHeading({ title, subtitle }: { title: string; subtitle: string }) { return <View style={styles.pageHeading}><Text style={styles.pageTitle}>{title}</Text><Text style={styles.muted}>{subtitle}</Text></View>; }
 function SectionTitle({ title, subtitle }: { title: string; subtitle?: string }) { return <View style={styles.sectionTitle}><Text style={styles.sectionTitleText}>{title}</Text>{subtitle ? <Text style={styles.smallMuted}>{subtitle}</Text> : null}</View>; }
 function StatCard({ label, value, detail }: { label: string; value: string; detail: string }) { return <View style={styles.statCard}><Text style={styles.statValue}>{value}</Text><Text style={styles.statLabel}>{label}</Text><Text style={styles.smallMuted}>{detail}</Text></View>; }
-function Field(props: { label: string; value: string; onChangeText: (v: string) => void; placeholder?: string; multiline?: boolean; keyboardType?: any; autoCapitalize?: any }) {
-  return <View style={styles.fieldWrap}><Text style={styles.fieldLabel}>{props.label}</Text><TextInput value={props.value} onChangeText={props.onChangeText} placeholder={props.placeholder} placeholderTextColor={COLORS.mutedLight} multiline={props.multiline} keyboardType={props.keyboardType ?? "default"} autoCapitalize={props.autoCapitalize ?? "sentences"} style={[styles.input, props.multiline && styles.textArea]} textAlignVertical={props.multiline ? "top" : "center"} /></View>;
+function Field(props: { label: string; value: string; onChangeText: (v: string) => void; placeholder?: string; multiline?: boolean; keyboardType?: any; autoCapitalize?: any; secureTextEntry?: boolean }) {
+  return <View style={styles.fieldWrap}><Text style={styles.fieldLabel}>{props.label}</Text><TextInput value={props.value} onChangeText={props.onChangeText} placeholder={props.placeholder} placeholderTextColor={COLORS.mutedLight} multiline={props.multiline} secureTextEntry={props.secureTextEntry} keyboardType={props.keyboardType ?? "default"} autoCapitalize={props.autoCapitalize ?? "sentences"} style={[styles.input, props.multiline && styles.textArea]} textAlignVertical={props.multiline ? "top" : "center"} /></View>;
 }
 function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) { return <Pressable onPress={onPress} disabled={disabled} style={[styles.primaryButton, disabled && styles.buttonDisabled]}><Text style={styles.primaryButtonText}>{label}</Text></Pressable>; }
 function SecondaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) { return <Pressable onPress={onPress} disabled={disabled} style={[styles.secondaryButton, disabled && styles.buttonDisabled]}><Text style={styles.secondaryButtonText}>{label}</Text></Pressable>; }

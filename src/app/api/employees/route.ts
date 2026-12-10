@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canManageEmployees } from "@/lib/permissions";
-import { encryptSensitive } from "@/lib/security";
+import { encryptSensitive, hashPassword } from "@/lib/security";
 import { writeAudit } from "@/lib/audit";
 import { completedServiceMonths, getOrCreateLeavePolicy } from "@/lib/leave-policy";
 
@@ -28,8 +28,10 @@ export async function POST(request: NextRequest) {
     const employeeId = String(body.employeeId ?? "").trim().toUpperCase();
     const name = String(body.name ?? "").trim();
     const mobile = String(body.mobile ?? "").replace(/\s/g, "");
+    const password = String(body.password ?? "");
     const role = String(body.role ?? "EMPLOYEE");
     if (!employeeId || !name || !/^\+?[0-9]{10,15}$/.test(mobile)) return NextResponse.json({ error: "Employee ID, name and a valid mobile number are required." }, { status: 400 });
+    if (password.length < 10 || password.length > 128) return NextResponse.json({ error: "Set an initial password between 10 and 128 characters." }, { status: 400 });
     if (!allowedRoles.includes(role as typeof allowedRoles[number])) return NextResponse.json({ error: "Invalid employee role." }, { status: 400 });
     if (actor.role === "HR" && !["EMPLOYEE", "EXECUTIVE", "MANAGER"].includes(role)) return NextResponse.json({ error: "HR can create Employee, Executive or Manager accounts only." }, { status: 403 });
     if (["ADMIN", "SUPER_ADMIN"].includes(role) && actor.role !== "SUPER_ADMIN") return NextResponse.json({ error: "Only Super Admin can create Admin or Super Admin accounts." }, { status: 403 });
@@ -48,7 +50,7 @@ export async function POST(request: NextRequest) {
     if (employmentType === "EXPERIENCED" && !body.previousCompany) return NextResponse.json({ error: "Previous company name is required for experienced employees." }, { status: 400 });
     const rhEligible = completedServiceMonths(joiningDate, new Date()) >= policy.rhEligibilityMonths;
     const user = await prisma.user.create({ data: {
-      employeeId, name, mobile, role: role as any,
+      employeeId, name, mobile, passwordHash: await hashPassword(password), role: role as any,
       email: body.email ? String(body.email).trim() : null,
       department: body.department ? String(body.department).trim() : null,
       designation: body.designation ? String(body.designation).trim() : null,

@@ -4,7 +4,7 @@ A standalone Next.js 16 + Prisma application for employee attendance, geofence c
 
 ## Included in this build
 
-- Employee OTP login using Employee ID + registered mobile number. Admin/HR create employee accounts first; there is no open public employee registration.
+- Password-only login using Employee ID + password. Admin/HR create employee accounts first; there is no open public employee registration.
 - Same-device login session lasts 30 days in an HttpOnly cookie. After expiry, employee verifies OTP again. Installable PWA manifest/service worker supports Add to Home Screen on supported mobile browsers.
 - Employee, Executive, Manager, HR, Admin and Super Admin roles with server-side authorization.
 - HR assigns a reporting manager during onboarding or employee profile maintenance. Managers can review only employees assigned to them.
@@ -38,4 +38,12 @@ A standalone Next.js 16 + Prisma application for employee attendance, geofence c
 - Node.js 20.9+ (Node 22/24 recommended)
 - npm
 - A modern browser with location permission
+## Password-only login
 
+- Login uses Employee ID + password on web and native mobile. OTP/SMS login endpoints and the OtpCode table are removed.
+- Passwords are stored as salted scrypt hashes, not plaintext. Ten failed attempts for an Employee ID trigger a 15-minute lock.
+- Admin/HR must set an initial password when creating employees. Admin/HR can reset employee passwords from the employee detail profile; resetting revokes the employee's active sessions.
+- Set `SEED_ADMIN_PASSWORD` to a unique password of at least 12 characters in Vercel Production Environment Variables before deployment. Also set `SEED_ADMIN_EMPLOYEE_ID`, `SEED_ADMIN_MOBILE` and `SEED_ADMIN_NAME` to the real Super Admin details.
+- Vercel Build Command: `npx prisma generate && npx prisma migrate deploy && npm run db:seed && npx next build`.
+- The seed creates the initial Super Admin and fills a missing password for that account, but it does not overwrite a password that already exists.
+- Existing employee accounts have no password until Admin/HR sets one through the employee profile. No default employee password is created.

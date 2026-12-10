@@ -21,3 +21,5 @@ node_modules/
 .next/
 private-uploads/
 prisma/dev.db*
+.vercel
+.env*
