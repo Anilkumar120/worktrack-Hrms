@@ -15,9 +15,9 @@ function derivePasswordKey(password: string, salt: Buffer): Promise<Buffer> {
 }
 
 export async function hashPassword(password: string): Promise<string> {
-  if (password.length < 10 || password.length > 128) {
-    throw new Error("Password must be between 10 and 128 characters.");
-  }
+ if (password.length < 8 || password.length > 12) {
+  throw new Error("Password must be between 8 and 12 characters.");
+}
   const salt = randomBytes(16);
   const key = await derivePasswordKey(password, salt);
   return `scrypt$16384$8$1$${salt.toString("hex")}$${key.toString("hex")}`;

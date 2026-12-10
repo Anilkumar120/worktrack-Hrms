@@ -8,9 +8,9 @@ async function main() {
   const mobile = process.env.SEED_ADMIN_MOBILE || "9999999999";
   const name = process.env.SEED_ADMIN_NAME || "System Administrator";
   const initialPassword = process.env.SEED_ADMIN_PASSWORD || "";
-  if (initialPassword.length < 12 || initialPassword.length > 128) {
-    throw new Error("Set SEED_ADMIN_PASSWORD to a unique password between 12 and 128 characters before seeding the Super Admin.");
-  }
+  if (initialPassword.length < 8 || initialPassword.length > 12) {
+  throw new Error("Admin password must be between 8 and 12 characters.");
+}
   const existingAdmin = await prisma.user.findUnique({ where: { employeeId }, select: { passwordHash: true } });
   const passwordHash = existingAdmin?.passwordHash || await hashPassword(initialPassword);
   const admin = await prisma.user.upsert({
