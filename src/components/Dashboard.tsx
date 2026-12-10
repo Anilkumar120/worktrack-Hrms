@@ -149,6 +149,31 @@ export default function Dashboard({ initialUser }: Props) {
     } catch (error) { setNotice({ type: "error", text: error instanceof Error ? error.message : "Attendance failed." }); }
     finally { setBusy(false); }
   }
+  async function updateTeamCheckout(row: AnyRecord) {
+    const currentTime = row.checkOut
+      ? new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(row.checkOut))
+      : "18:00";
+    const checkoutTime = window.prompt(`New check-out time for ${row.user?.name || "this employee"} (24-hour HH:MM):`, currentTime);
+    if (!checkoutTime) return;
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(checkoutTime.trim())) {
+      setNotice({ type: "error", text: "Enter the time in 24-hour HH:MM format, for example 17:49." });
+      return;
+    }
+    const remark = window.prompt("Enter the reason for changing this employee's check-out time:");
+    if (!remark || remark.trim().length < 5) {
+      setNotice({ type: "error", text: "A reason of at least 5 characters is required." });
+      return;
+    }
+    await run("/api/attendance", "PATCH", { action: "update-checkout", attendanceId: row.id, checkoutTime: checkoutTime.trim(), remark: remark.trim() }, `Check-out time updated for ${row.user?.name || "employee"}.`);
+  }
+  async function approveAttendanceFullDay(row: AnyRecord) {
+    const remark = window.prompt(`Approve ${row.user?.name || "this employee"} as a full day? Enter the approval reason:`);
+    if (!remark || remark.trim().length < 5) {
+      setNotice({ type: "error", text: "A reason of at least 5 characters is required." });
+      return;
+    }
+    await run("/api/attendance", "PATCH", { action: "approve-full-day", attendanceId: row.id, remark: remark.trim() }, `Full-day attendance approved for ${row.user?.name || "employee"}.`);
+  }
   async function loadLeavePolicyYear(year: number) {
     try { const result = await api(`/api/leave-policy?year=${year}`); setPolicyForm({ ...result.policy, year }); }
     catch (error) { setNotice({ type: "error", text: error instanceof Error ? error.message : "Unable to load annual policy." }); }
@@ -244,7 +269,7 @@ export default function Dashboard({ initialUser }: Props) {
                 <div className="today-action-row"><span className={`status-pill ${today?.status ? statusClass(today.status) : "status-muted"}`}>{attendanceStatusLabel(today?.status, today?.checkIn)}</span>
                   {!today?.checkIn ? <button className="primary-btn compact" disabled={busy} onClick={() => attendanceAction("check-in")}>{busy ? "Checking…" : "Check in now"}<ArrowRight size={16} /></button> : !today?.checkOut ? <button className="primary-btn compact" disabled={busy} onClick={() => attendanceAction("check-out")}>{busy ? "Checking…" : "Check out"}<ArrowRight size={16} /></button> : <span className="done-label"><CheckCircle2 size={16} /> Day completed</span>}
                 </div>
-                <div className="location-hint"><MapPin size={15} /> Attendance is accepted only inside the configured office geofence.</div>
+                                {today?.checkOut && today?.earlyCheckout && <button className="secondary-btn compact" disabled={busy} onClick={() => attendanceAction("check-out")}>{busy ? "Updatingâ€¦" : "Update check-out time"}<RefreshCw size={15} /></button>}<div className="location-hint"><MapPin size={15} /> Attendance is accepted only inside the configured office geofence.</div>
               </section>
               <section className="panel leave-balance-panel"><PanelHeader title="Leave balance" subtitle="Only eligible leave types are shown" icon={CalendarDays} /><div className="balance-list">{[{ type: "RH", show: data.leaveEligibility?.rhEligible && (data.leaveBalance?.RH ?? 0) > 0, label: "Restricted Holiday" }, { type: "PL", show: data.leaveEligibility?.plEligible && (data.leaveBalance?.PL ?? 0) > 0, label: "Privilege Leave" }, { type: "FL", show: (data.leaveBalance?.FL ?? 0) > 0, label: data.leavePolicy?.flLabel || "Festival / Floating Leave" }, { type: "COMP_OFF", show: (data.leaveBalance?.COMP_OFF ?? 0) > 0, label: "Compensatory Off" }].filter((item) => item.show).map((item) => <div className="balance-item" key={item.type}><span className={`leave-dot ${item.type.toLowerCase()}`}></span><span className="balance-type">{item.label}</span><strong>{data.leaveBalance?.[item.type] ?? 0}</strong><small>days left</small></div>)}{!(data.leaveBalance?.RH > 0) && !(data.leaveBalance?.PL > 0) && !(data.leaveBalance?.FL > 0) && !(data.leaveBalance?.COMP_OFF > 0) && <p className="table-sub">Leave balances will appear when you become eligible or HR grants them.</p>}</div><button className="link-btn" onClick={() => setTab("Leave")}>Manage leave <ArrowRight size={15} /></button></section>
             </div>
@@ -256,7 +281,7 @@ export default function Dashboard({ initialUser }: Props) {
           {tab === "Attendance" && <>
             <div className="section-intro"><div><h2>Attendance history</h2><p>Check-in and check-out are verified against the office location.</p></div><button className="secondary-btn" onClick={() => downloadCsv("attendance.csv", [["Employee ID", "Employee", "Date", "Check-in", "Check-out", "Status", "Early checkout"], ...visibleAttendance.map((r: AnyRecord) => [r.user?.employeeId || user.employeeId, r.user?.name || user.name, dateLabel(r.workDate), timeLabel(r.checkIn), timeLabel(r.checkOut), r.status, r.earlyCheckout ? "Yes" : "No"])])}><ArrowDownToLine size={16} /> Export CSV</button></div>
             <section className="panel today-panel"><PanelHeader title="Today" subtitle="Live attendance status" icon={Clock3} /><div className="attendance-time-grid"><div className="time-box"><span>CHECK-IN</span><strong>{timeLabel(today?.checkIn)}</strong><small>{today?.checkIn ? "Recorded" : "Not yet recorded"}</small></div><div className="time-box"><span>CHECK-OUT</span><strong>{timeLabel(today?.checkOut)}</strong><small>{today?.checkOut ? "Recorded" : "Pending"}</small></div></div><div className="today-action-row"><span className={`status-pill ${today?.status ? statusClass(today.status) : "status-muted"}`}>{attendanceStatusLabel(today?.status, today?.checkIn)}</span>{today?.status === "ON_DUTY" ? <span className="done-label"><CheckCircle2 size={16} /> Official duty approved</span> : ["LWP_F", "PL_F"].includes(today?.status) ? <span className="done-label"><CheckCircle2 size={16} /> Payroll regularized</span> : !today?.checkIn ? <button className="primary-btn compact" disabled={busy} onClick={() => attendanceAction("check-in")}>Check in <ArrowRight size={16} /></button> : !today?.checkOut ? <button className="primary-btn compact" disabled={busy} onClick={() => attendanceAction("check-out")}>Check out <ArrowRight size={16} /></button> : <span className="done-label"><CheckCircle2 size={16} /> Completed</span>}</div></section>
-            <section className="panel table-panel"><PanelHeader title="Attendance records" subtitle="Last 35 days" icon={CalendarDays} /><AttendanceTable rows={visibleAttendance} showEmployee={hr || user.role === "MANAGER"} /></section>
+            <section className="panel table-panel"><PanelHeader title="Attendance records" subtitle="Last 35 days" icon={CalendarDays} /><AttendanceTable rows={visibleAttendance} showEmployee={hr || user.role === "MANAGER"} currentUserId={user.id} onUpdateCheckout={approver ? updateTeamCheckout : undefined} onApproveFullDay={approver ? approveAttendanceFullDay : undefined} /></section>
             {today?.checkIn && <section className="panel form-panel"><PanelHeader title="Request check-out correction" subtitle="For an accidental or incorrect check-out time" icon={ArrowLeftRight} /><form className="inline-form" onSubmit={(e) => { e.preventDefault(); run("/api/attendance/correction", "POST", { attendanceId: today.id, ...correctionForm }, "Check-out correction request sent to your manager."); }}><label>Correct check-out time<input type="datetime-local" required value={correctionForm.requestedCheckOutAt} onChange={(e) => setCorrectionForm({ ...correctionForm, requestedCheckOutAt: e.target.value })} /></label><label className="grow">Reason<textarea required minLength={5} rows={2} value={correctionForm.reason} onChange={(e) => setCorrectionForm({ ...correctionForm, reason: e.target.value })} placeholder="Explain why this attendance needs correction" /></label><button className="primary-btn compact" disabled={busy}>Submit request</button></form></section>}
             {today?.status === "HALF_DAY" && today?.checkIn && <section className="panel form-panel"><PanelHeader title="Request half-day correction" subtitle="Use this only when the half-day status was applied incorrectly" icon={ArrowLeftRight} /><form className="inline-form" onSubmit={(e) => { e.preventDefault(); run("/api/attendance/correction", "POST", { attendanceId: today.id, ...lateCorrectionForm }, "Half-day correction request sent to your manager."); }}><label>Correct check-in time<input type="datetime-local" required value={lateCorrectionForm.requestedCheckInAt} onChange={(e) => setLateCorrectionForm({ ...lateCorrectionForm, requestedCheckInAt: e.target.value })} /></label><label className="grow">Reason<textarea required minLength={5} rows={2} value={lateCorrectionForm.reason} onChange={(e) => setLateCorrectionForm({ ...lateCorrectionForm, reason: e.target.value })} placeholder="Explain why the half-day should be corrected" /></label><button className="primary-btn compact" disabled={busy}>Request review</button></form></section>}
           </>}
@@ -390,8 +415,15 @@ function StatCard({ label, value, helper, icon: Icon, tone }: AnyRecord) {
 function PanelHeader({ title, subtitle, icon: Icon, action }: AnyRecord) {
   return <div className="panel-header"><div className="panel-icon"><Icon size={18} /></div><div className="panel-heading"><h3>{title}</h3><p>{subtitle}</p></div>{action && <div className="panel-action">{action}</div>}</div>;
 }
-function AttendanceTable({ rows, showEmployee = false }: { rows: AnyRecord[]; showEmployee?: boolean }) {
-  return <div className="responsive-table"><table><thead><tr>{showEmployee && <th>EMPLOYEE</th>}<th>DATE</th><th>CHECK-IN</th><th>CHECK-OUT</th><th>STATUS</th><th>NOTES</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}>{showEmployee && <td><strong>{row.user?.name || "—"}</strong><small className="table-sub">{row.user?.employeeId || ""}</small></td>}<td><strong>{dateLabel(row.workDate)}</strong></td><td>{timeLabel(row.checkIn)}</td><td>{timeLabel(row.checkOut)}</td><td><span className={`status-pill ${statusClass(row.status)}`}>{attendanceStatusLabel(row.status, row.checkIn)}</span></td><td>{row.earlyCheckout ? "Early checkout" : row.isLate ? "Late check-in" : "—"}</td></tr>)}{!rows.length && <EmptyRow colSpan={showEmployee ? 6 : 5} text="No attendance records found." />}</tbody></table></div>;
+function AttendanceTable({ rows, showEmployee = false, currentUserId, onUpdateCheckout, onApproveFullDay }: {
+  rows: AnyRecord[];
+  showEmployee?: boolean;
+  currentUserId?: string;
+  onUpdateCheckout?: (row: AnyRecord) => void;
+  onApproveFullDay?: (row: AnyRecord) => void;
+}) {
+  const hasActions = Boolean(onUpdateCheckout || onApproveFullDay);
+  return <div className="responsive-table"><table><thead><tr>{showEmployee && <th>EMPLOYEE</th>}<th>DATE</th><th>CHECK-IN</th><th>CHECK-OUT</th><th>STATUS</th><th>NOTES</th>{hasActions && <th>ACTIONS</th>}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}>{showEmployee && <td><strong>{row.user?.name || "â€”"}</strong><small className="table-sub">{row.user?.employeeId || ""}</small></td>}<td><strong>{dateLabel(row.workDate)}</strong></td><td>{timeLabel(row.checkIn)}</td><td>{timeLabel(row.checkOut)}</td><td><span className={`status-pill ${statusClass(row.status)}`}>{attendanceStatusLabel(row.status, row.checkIn)}</span></td><td>{row.earlyCheckout ? "Early checkout" : row.isLate ? "Late check-in" : "â€”"}</td>{hasActions && <td>{row.userId !== currentUserId && <>{row.checkOut && onUpdateCheckout && <button className="small-action" onClick={() => onUpdateCheckout(row)}>Update checkout</button>}{row.status === "HALF_DAY" && onApproveFullDay && <button className="small-action" onClick={() => onApproveFullDay(row)}>Approve full day</button>}</>}</td>}</tr>)}{!rows.length && <EmptyRow colSpan={(showEmployee ? 6 : 5) + (hasActions ? 1 : 0)} text="No attendance records found." />}</tbody></table></div>;
 }
 function EmptyRow({ colSpan, text }: { colSpan: number; text: string }) { return <tr><td colSpan={colSpan} className="empty-cell">{text}</td></tr>; }
 function EmptyState({ text }: { text: string }) { return <div className="empty-state"><div><FileText size={22} /></div><p>{text}</p></div>; }
